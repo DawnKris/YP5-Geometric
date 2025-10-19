@@ -79,27 +79,42 @@ private:
     std::uniform_int_distribution<int> type_dist;
 };
 
-std::vector<std::pair<Shape, Shape>> FindAllCollisions(ReplaceMe shapes) {
+[[nodiscard]] inline std::vector<std::pair<Shape, Shape>> FindAllCollisions(geometry::ShapesView shapes) noexcept {
     std::vector<std::pair<Shape, Shape>> collisions;
+    const std::size_t n = shapes.size();
+    if (n < 2)
+        return collisions;
 
-    /*
-     * Используйте библиотеку ranges, чтобы найти все коллизии между фигурами методом BoundingBoxesOverlap
-     *
-     * Также используйте наиболее эффективный метод добавления объектов в collisions
-     */
+    std::vector<BoundingBox> aabbs;
+    aabbs.reserve(n);
+    for (auto i : std::views::iota(std::size_t{0}, n)) {
+        aabbs.emplace_back(queries::GetBoundBox(shapes[i]));
+    }
 
+    auto pairs =
+        std::views::iota(std::size_t{0}, n) | std::views::transform([&](std::size_t i) {
+            return std::views::iota(i + 1, n) | std::views::transform([=](std::size_t j) { return std::pair{i, j}; });
+        }) |
+        std::views::join | std::views::filter([&](auto ij) {
+            auto [i, j] = ij;
+            return aabbs[i].Overlaps(aabbs[j]);
+        });
+
+    for (auto [i, j] : pairs) {
+        collisions.emplace_back(shapes[i], shapes[j]);
+    }
     return collisions;
 }
 
-std::optional<size_t> FindHighestShape(ReplaceMe shapes) {
+[[nodiscard]] inline std::optional<size_t> FindHighestShape(geometry::ShapesView shapes) noexcept {
+    const std::size_t n = shapes.size();
+    if (n == 0)
+        return std::nullopt;
 
-    /*
-     * Используйте библиотеку ranges, чтобы найти самую высокую фигуру
-     *
-     * Важно: использование ручной итерации по фигурам не разрешается
-     */
+    auto idx_view = std::views::iota(std::size_t{0}, n);
+    auto it = std::ranges::max_element(idx_view, {}, [&](std::size_t i) { return queries::GetHeight(shapes[i]); });
 
-    return std::nullopt;
+    return *it;
 }
 
 }  // namespace geometry::utils

@@ -2,136 +2,129 @@
 #include "geometry.hpp"
 #include <algorithm>
 #include <format>
+#include <map>
 #include <set>
 #include <vector>
 
 namespace geometry::triangulation {
+
+inline constexpr double EPS = 1e-12;
 
 struct DelaunayTriangle {
     Point2D a, b, c;
 
     DelaunayTriangle(Point2D a, Point2D b, Point2D c) : a(a), b(b), c(c) {}
 
-    bool ContainsPoint(const Point2D &p) const {
-        Point2D center = Circumcenter();
-        double radius = Circumradius();
-        return center.DistanceTo(p) <= radius + 1e-10;
-    }
-
-    Point2D Circumcenter() const {
-        double d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-        if (std::abs(d) < 1e-10) {
-            return {(a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3};
+    [[nodiscard]] Point2D Circumcenter() const noexcept {
+        const double d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+        if (std::abs(d) < EPS) {
+            return {(a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0};
         }
+        const double ax2ay2 = a.x * a.x + a.y * a.y;
+        const double bx2by2 = b.x * b.x + b.y * b.y;
+        const double cx2cy2 = c.x * c.x + c.y * c.y;
 
-        double ux = ((a.x * a.x + a.y * a.y) * (b.y - c.y) + (b.x * b.x + b.y * b.y) * (c.y - a.y) +
-                     (c.x * c.x + c.y * c.y) * (a.y - b.y)) /
-                    d;
-
-        double uy = ((a.x * a.x + a.y * a.y) * (c.x - b.x) + (b.x * b.x + b.y * b.y) * (a.x - c.x) +
-                     (c.x * c.x + c.y * c.y) * (b.x - a.x)) /
-                    d;
-
+        const double ux = (ax2ay2 * (b.y - c.y) + bx2by2 * (c.y - a.y) + cx2cy2 * (a.y - b.y)) / d;
+        const double uy = (ax2ay2 * (c.x - b.x) + bx2by2 * (a.x - c.x) + cx2cy2 * (b.x - a.x)) / d;
         return {ux, uy};
     }
 
-    double Circumradius() const {
-        Point2D center = Circumcenter();
+    [[nodiscard]] double Circumradius() const noexcept {
+        const Point2D center = Circumcenter();
         return center.DistanceTo(a);
     }
 
-    bool SharesEdge(const DelaunayTriangle &other) const {
-        std::vector<Point2D> this_points = {a, b, c};
-        std::vector<Point2D> other_points = {other.a, other.b, other.c};
-
-        int shared_count = 0;
-        for (const Point2D &p1 : this_points) {
-            for (const Point2D &p2 : other_points) {
-                if (std::abs(p1.x - p2.x) < 1e-10 && std::abs(p1.y - p2.y) < 1e-10) {
-                    shared_count++;
-                    break;
-                }
-            }
-        }
-
-        return shared_count == 2;
+    [[nodiscard]] bool ContainsPoint(const Point2D &p) const noexcept {
+        const Point2D center = Circumcenter();
+        const double r = Circumradius();
+        return center.DistanceTo(p) < r - EPS;
     }
 
-    std::vector<Point2D> vertices() const { return {a, b, c}; }
+    [[nodiscard]] std::array<Point2D, 3> vertices() const noexcept { return {a, b, c}; }
 };
 
 struct Edge {
     Point2D p1, p2;
-
-    Edge(Point2D p1, Point2D p2) : p1(p1), p2(p2) {
-        if (p1.x > p2.x || (p1.x == p2.x && p1.y > p2.y)) {
-            std::swap(this->p1, this->p2);
-        }
+    Edge(Point2D u, Point2D v) : p1(u), p2(v) {
+        if ((p2.x < p1.x) || (p2.x == p1.x && p2.y < p1.y))
+            std::swap(p1, p2);
     }
-
-    bool operator<(const Edge &other) const {
-        if (std::abs(p1.x - other.p1.x) > 1e-10)
-            return p1.x < other.p1.x;
-        if (std::abs(p1.y - other.p1.y) > 1e-10)
-            return p1.y < other.p1.y;
-        if (std::abs(p2.x - other.p2.x) > 1e-10)
-            return p2.x < other.p2.x;
-        return p2.y < other.p2.y;
-    }
-
-    bool operator==(const Edge &other) const {
-        return std::abs(p1.x - other.p1.x) < 1e-10 && std::abs(p1.y - other.p1.y) < 1e-10 &&
-               std::abs(p2.x - other.p2.x) < 1e-10 && std::abs(p2.y - other.p2.y) < 1e-10;
+};
+struct EdgeLess {
+    bool operator()(const Edge &e1, const Edge &e2) const noexcept {
+        if (e1.p1.x != e2.p1.x)
+            return e1.p1.x < e2.p1.x;
+        if (e1.p1.y != e2.p1.y)
+            return e1.p1.y < e2.p1.y;
+        if (e1.p2.x != e2.p2.x)
+            return e1.p2.x < e2.p2.x;
+        return e1.p2.y < e2.p2.y;
     }
 };
 
 inline GeometryResult<std::vector<DelaunayTriangle>> DelaunayTriangulation(std::span<const Point2D> points) {
+    if (points.size() < 3)
+        return std::unexpected(GeometryError::InsufficientPoints);
 
-    /*
-    Триангуляция Делоне алгоритмом Боуэра-Ватсона
+    double min_x = points[0].x, max_x = points[0].x;
+    double min_y = points[0].y, max_y = points[0].y;
+    for (const auto &p : points) {
+        min_x = std::min(min_x, p.x);
+        max_x = std::max(max_x, p.x);
+        min_y = std::min(min_y, p.y);
+        max_y = std::max(max_y, p.y);
+    }
+    const double delta_max = std::max(max_x - min_x, max_y - min_y);
+    const double mid_x = (min_x + max_x) / 2.0;
+    const double mid_y = (min_y + max_y) / 2.0;
 
-    - wiki с описанием триангуляции Делоне    - https://en.wikipedia.org/wiki/Delaunay_triangulation
-    - wiki с описанием алгоритма и псевдокода - https://en.wikipedia.org/wiki/Bowyer%E2%80%93Watson_algorithm
-    */
+    const Point2D s1{mid_x - 20.0 * delta_max, mid_y - 1.0 * delta_max};
+    const Point2D s2{mid_x + 0.0 * delta_max, mid_y + 20.0 * delta_max};
+    const Point2D s3{mid_x + 20.0 * delta_max, mid_y - 1.0 * delta_max};
 
-    // Создаём список для хранения текущей триангуляции и добавляем в него "Супер-треугольник",
-    // содержащий внутри себя все точки
+    std::vector<DelaunayTriangle> tris;
+    tris.emplace_back(s1, s2, s3);
 
-    Point2D super1;
-    Point2D super2;
-    Point2D super3;
-    std::vector<DelaunayTriangle> triangulation;
+    for (const Point2D &pt : points) {
+        std::vector<DelaunayTriangle> bad;
+        bad.reserve(tris.size());
+        for (const auto &t : tris)
+            if (t.ContainsPoint(pt))
+                bad.push_back(t);
 
-    /*
-    Далее
+        std::map<Edge, int, EdgeLess> edge_count;
+        for (const auto &t : bad) {
+            const auto vs = t.vertices();
+            ++edge_count[Edge{vs[0], vs[1]}];
+            ++edge_count[Edge{vs[1], vs[2]}];
+            ++edge_count[Edge{vs[2], vs[0]}];
+        }
 
-    Цикл по всем точкам
+        std::vector<Edge> boundary;
+        boundary.reserve(edge_count.size());
+        for (auto &[e, cnt] : edge_count)
+            if (cnt == 1)
+                boundary.push_back(e);
 
-        Для каждой новой точки:
+        std::vector<DelaunayTriangle> kept;
+        kept.reserve(tris.size());
+        for (const auto &t : tris) {
+            if (!t.ContainsPoint(pt))
+                kept.push_back(t);
+        }
+        tris.swap(kept);
 
-            В цикле
-                Находятся все "плохие" треугольники (из текущей триангуляции), в чьи описанные окружности входит эта
-    точка (ContainsPoint); "плохими" называются треугольники, нарушающие условие Делоне (внутри окружности не должно
-    быть других точек);
+        for (const auto &e : boundary) {
+            tris.emplace_back(e.p1, e.p2, pt);
+        }
+    }
 
-                Для всех рёбер этих треугольников формируется множество polygon, причём:
-                    - Если ребро ещё не встречалось - оно добавляется в polygon.
-                    - Если ребро встречается второй раз - оно удаляется из polygon.
+    std::erase_if(tris, [&](const DelaunayTriangle &t) {
+        return (t.a == s1 || t.a == s2 || t.a == s3 || t.b == s1 || t.b == s2 || t.b == s3 || t.c == s1 || t.c == s2 ||
+                t.c == s3);
+    });
 
-            Получившееся множество polygon - это граница "дырки" (polygonal hole), которую нужно заполнить новыми
-    треугольниками
-
-            Теперь требуется удалить из текущей триангуляции все плохие треугольники: cur_triangulation.erase(
-    bad_triangles.contains(*it) )
-
-            Для каждой границы "дырки" (polygonal hole) создаются новые треугольники с новой точкой: { ТочкаРебра1,
-    ТочкаРебра2, НоваяТочка }.
-
-    Конец цикла
-
-    Удаляем все треугольники, включающие вершины супер-треугольника.
-    */
-    return std::unexpected(GeometryError::Unsupported);
+    return tris;
 }
 }  // namespace geometry::triangulation
 
