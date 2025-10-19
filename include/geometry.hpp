@@ -5,6 +5,7 @@
 #include <expected>
 #include <format>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <print>
 #include <ranges>
@@ -20,28 +21,36 @@ namespace geometry {
 struct Point2D {
     double x, y;
 
-    constexpr Point2D() : x(0), y(0) {}
-    constexpr Point2D(double x, double y) : x(x), y(y) {}
+    constexpr Point2D() noexcept : x(0), y(0) {}
+    constexpr Point2D(double x, double y) noexcept : x(x), y(y) {}
 
     // Comparison
-    bool operator<(const Point2D &other) { return x < other.x && y < other.y; }
-    bool operator==(const Point2D &other) { return x == other.x && y == other.y; }
+    [[nodiscard]] constexpr bool operator<(const Point2D &other) const noexcept {
+        return (x < other.x) || (x == other.x && y < other.y);
+    }
+    [[nodiscard]] constexpr bool operator==(const Point2D &other) const noexcept {
+        return x == other.x && y == other.y;
+    }
 
     // Binary math operators
-    Point2D operator+(const Point2D &other) { return {x + other.x, y + other.y}; }
-    Point2D operator-(const Point2D &other) { return {x - other.x, y - other.y}; }
-    Point2D operator*(double value) { return {x * value, y * value}; }
-    Point2D operator/(double value) { return {x / value, y / value}; }
+    [[nodiscard]] constexpr Point2D operator+(const Point2D &other) const noexcept {
+        return {x + other.x, y + other.y};
+    }
+    [[nodiscard]] constexpr Point2D operator-(const Point2D &other) const noexcept {
+        return {x - other.x, y - other.y};
+    }
+    [[nodiscard]] constexpr Point2D operator*(double value) const noexcept { return {x * value, y * value}; }
+    [[nodiscard]] constexpr Point2D operator/(double value) const noexcept { return {x / value, y / value}; }
 
     // Binary geometry operations
-    double Dot(const Point2D &other) { return x * other.x + y * other.y; }
-    double Cross(const Point2D &other) { return x * other.y - y * other.x; }
-    double Length() { return std::sqrt(x * x + y * y); }
-    double DistanceTo(const Point2D &other) { return (*this - other).Length(); }
+    [[nodiscard]] constexpr double Dot(const Point2D &other) const noexcept { return x * other.x + y * other.y; }
+    [[nodiscard]] constexpr double Cross(const Point2D &other) const noexcept { return x * other.y - y * other.x; }
+    [[nodiscard]] double Length() const noexcept { return std::sqrt(x * x + y * y); }
+    [[nodiscard]] double DistanceTo(const Point2D &other) const noexcept { return (*this - other).Length(); }
 
-    Point2D Normalize() {
+    [[nodiscard]] Point2D Normalize() const noexcept {
         const double len = Length();
-        return len > 0 ? Point2D{x / len, y / len} : Point2D{0, 0};
+        return (len > 0.0) ? Point2D{x / len, y / len} : Point2D{0.0, 0.0};
     }
 };
 
@@ -55,65 +64,123 @@ struct Lines2DDyn {
     std::vector<double> x;
     std::vector<double> y;
 
-    void Reserve(size_t n) {
+    void Reserve(size_t n) noexcept {
         x.reserve(n);
         y.reserve(n);
     }
-    void PushBack(Point2D p) {
+    void PushBack(Point2D p) noexcept {
         x.push_back(p.x);
         y.push_back(p.y);
     }
-    void PushBack(double px, double py) {
+    void PushBack(double px, double py) noexcept {
         x.push_back(px);
         y.push_back(py);
     }
-    Point2D Front() { return {x.front(), y.front()}; }
+    [[nodiscard]] Point2D Front() const noexcept { return {x.front(), y.front()}; }
 };
 
 struct BoundingBox {
-    double min_x, min_y, max_x, max_y;
+    double min_x{}, min_y{}, max_x{}, max_y{};
 
-    /* ваш код здесь */
+    [[nodiscard]] constexpr double Width() const noexcept { return max_x - min_x; }
+
+    [[nodiscard]] constexpr double Height() const noexcept { return max_y - min_y; }
+
+    [[nodiscard]] constexpr Point2D Center() const noexcept { return {(min_x + max_x) / 2.0, (min_y + max_y) / 2.0}; }
+
+    [[nodiscard]] constexpr bool Overlaps(const BoundingBox &other) const noexcept {
+        return !(max_x < other.min_x || other.max_x < min_x || max_y < other.min_y || other.max_y < min_y);
+    }
 };
 
 struct Line {
     Point2D start, end;
 
-    /* ваш код здесь */
+    [[nodiscard]] constexpr double Length() const noexcept {
+        const double dx = end.x - start.x;
+        const double dy = end.y - start.y;
+        return std::sqrt(dx * dx + dy * dy);
+    }
 
-    Point2D Center() { return {}; }
-    std::array<Point2D, 2> Vertices() { return {Point2D{start.x, start.y}, {end.x, end.y}}; }
+    [[nodiscard]] constexpr Point2D Direction() const noexcept {
+        const double dx = end.x - start.x;
+        const double dy = end.y - start.y;
+        const double len = std::sqrt(dx * dx + dy * dy);
+        return (len > 0.0) ? Point2D{dx / len, dy / len} : Point2D{0.0, 0.0};
+    }
+
+    [[nodiscard]] constexpr BoundingBox BoundBox() const noexcept {
+        const double minx = std::min(start.x, end.x);
+        const double maxx = std::max(start.x, end.x);
+        const double miny = std::min(start.y, end.y);
+        const double maxy = std::max(start.y, end.y);
+        return {minx, miny, maxx, maxy};
+    }
+
+    [[nodiscard]] constexpr double Height() const noexcept { return std::max(start.y, end.y); }
+
+    [[nodiscard]] constexpr Point2D Center() const noexcept {
+        return {(start.x + end.x) * 0.5, (start.y + end.y) * 0.5};
+    }
+
+    [[nodiscard]] constexpr std::array<Point2D, 2> Vertices() const noexcept { return {start, end}; }
     Lines2D<2> Lines() const { return {{start.x, end.x}, {start.y, end.y}}; }
 };
 
 struct Triangle {
     Point2D a, b, c;
 
-    //
-    // Обратите внимание! В методе Lines(), в отличие от Vertices(), координаты точек замыкаются на начало:
-    // a.x, b.x, c.x а затем идёт снова первая вершина a.x
-    //
-    // Это необходимо для правильного рисования фигур через gnuplot, который формирует линии используя пары точек.
-    // В случае с  Triangle будут составлены такие пары точек:
-    //      - { a, b }
-    //      - { b, c }
-    //      - { c, a }
-    //
-    Point2D Center() { return (a + b + c) / 3.0; }
-    std::array<Point2D, 3> Vertices() { return {a, b, c}; }
-    Lines2D<4> Lines() const { return {{a.x, b.x, c.x, a.x}, {a.y, b.y, c.y, a.y}}; }
+    [[nodiscard]] constexpr double Area() const noexcept {
+        return std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
+    }
 
-    /* ваш код здесь */
+    [[nodiscard]] constexpr double Height() const noexcept { return std::max({a.y, b.y, c.y}); }
+
+    [[nodiscard]] constexpr Point2D Center() const noexcept {
+        return {(a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0};
+    }
+
+    [[nodiscard]] constexpr BoundingBox BoundBox() const noexcept {
+        const double minx = std::min({a.x, b.x, c.x});
+        const double maxx = std::max({a.x, b.x, c.x});
+        const double miny = std::min({a.y, b.y, c.y});
+        const double maxy = std::max({a.y, b.y, c.y});
+        return {minx, miny, maxx, maxy};
+    }
+
+    [[nodiscard]] constexpr std::array<Point2D, 3> Vertices() const noexcept { return {a, b, c}; }
+
+    [[nodiscard]] constexpr Lines2D<4> Lines() const noexcept { return {{a.x, b.x, c.x, a.x}, {a.y, b.y, c.y, a.y}}; }
 };
 
 struct Rectangle {
     Point2D bottom_left;
-    double width, height;
+    double width{}, height{};
 
-    /* ваш код здесь */
-    Point2D Center() { return {}; }
-    std::array<Point2D, 1> Vertices() { return {}; }
-    Lines2D<1> Lines() const { return {}; }
+    [[nodiscard]] constexpr double Area() const noexcept { return width * height; }
+
+    [[nodiscard]] constexpr double Height() const noexcept { return bottom_left.y + height; }
+
+    [[nodiscard]] constexpr Point2D Center() const noexcept {
+        return {bottom_left.x + width / 2.0, bottom_left.y + height / 2.0};
+    }
+
+    [[nodiscard]] constexpr BoundingBox BoundBox() const noexcept {
+        return {bottom_left.x, bottom_left.y, bottom_left.x + width, bottom_left.y + height};
+    }
+
+    [[nodiscard]] constexpr std::array<Point2D, 4> Vertices() const noexcept {
+        return {bottom_left,
+                {bottom_left.x + width, bottom_left.y},
+                {bottom_left.x + width, bottom_left.y + height},
+                {bottom_left.x, bottom_left.y + height}};
+    }
+
+    [[nodiscard]] constexpr Lines2D<5> Lines() const noexcept {
+        const auto verts = Vertices();
+        return {{verts[0].x, verts[1].x, verts[2].x, verts[3].x, verts[0].x},
+                {verts[0].y, verts[1].y, verts[2].y, verts[3].y, verts[0].y}};
+    }
 };
 
 struct RegularPolygon {
@@ -124,8 +191,14 @@ struct RegularPolygon {
     constexpr RegularPolygon(Point2D center, double radius, int sides)
         : center_p(center), radius(radius), sides(sides) {}
 
-    Point2D Center() { return {}; }
-    std::vector<Point2D> Vertices() {
+    [[nodiscard]] constexpr Point2D Center() const noexcept { return center_p; }
+    [[nodiscard]] constexpr double Height() const noexcept { return center_p.y + radius; }
+
+    [[nodiscard]] constexpr BoundingBox BoundBox() const noexcept {
+        return {center_p.x - radius, center_p.y - radius, center_p.x + radius, center_p.y + radius};
+    }
+
+    [[nodiscard]] std::vector<Point2D> Vertices() const {
         std::vector<Point2D> points;
         points.reserve(sides);
 
@@ -135,7 +208,19 @@ struct RegularPolygon {
         }
         return points;
     }
-    Lines2DDyn Lines() const { return {}; }
+
+    [[nodiscard]] Lines2DDyn Lines() const {
+        Lines2DDyn lines;
+        lines.Reserve(static_cast<size_t>(sides) + 1);
+        for (int i = 0; i < sides; ++i) {
+            const double angle = 2 * std::numbers::pi * i / sides;
+            lines.PushBack(center_p.x + radius * std::cos(angle), center_p.y + radius * std::sin(angle));
+        }
+        if (sides > 0) {
+            lines.PushBack(lines.Front());
+        }
+        return lines;
+    }
 };
 
 struct Circle {
@@ -144,31 +229,90 @@ struct Circle {
 
     constexpr Circle(Point2D center, double radius) : center_p(center), radius(radius) {}
 
-    BoundingBox BoundBox() {
+    [[nodiscard]] constexpr BoundingBox BoundBox() const noexcept {
         return {center_p.x - radius, center_p.y - radius, center_p.x + radius, center_p.y + radius};
     }
-    double Height() { return center_p.y + radius; }
-    Point2D Center() { return center_p; }
 
-    //
-    // Должны быть сделана по аналогии с RegularPolygon::Vertices
-    //
-    std::vector<Point2D> Vertices(size_t N = 30) { return {}; }
-    Lines2DDyn Lines(size_t N = 100) const { return {}; }
+    [[nodiscard]] constexpr double Height() const noexcept { return center_p.y + radius; }
+    [[nodiscard]] constexpr Point2D Center() const noexcept { return center_p; }
+
+    [[nodiscard]] std::vector<Point2D> Vertices(size_t N = 30) const {
+        std::vector<Point2D> pts;
+        pts.reserve(N);
+        for (size_t i = 0; i < N; ++i) {
+            const double angle = 2 * std::numbers::pi * double(i) / double(N);
+            pts.emplace_back(center_p.x + radius * std::cos(angle), center_p.y + radius * std::sin(angle));
+        }
+        return pts;
+    }
+
+    [[nodiscard]] Lines2DDyn Lines(size_t N = 100) const {
+        Lines2DDyn lines;
+        lines.Reserve(N + 1);
+        for (size_t i = 0; i < N; ++i) {
+            const double angle = 2 * std::numbers::pi * double(i) / double(N);
+            lines.PushBack(center_p.x + radius * std::cos(angle), center_p.y + radius * std::sin(angle));
+        }
+        if (N > 0)
+            lines.PushBack(lines.Front());
+        return lines;
+    }
 };
 
 class Polygon {
 public:
-    /* ваш код здесь */
+    Polygon() = default;
+    explicit Polygon(std::vector<Point2D> points) : points_(std::move(points)) { RecomputeBoundingBox(); }
 
-    //
-    // Должны быть сделана по аналогии с RegularPolygon::Vertices
-    //
-    Point2D Center() { return {}; }
-    std::vector<Point2D> Vertices(size_t N = 30) const { return {}; }
-    Lines2DDyn Lines(size_t N = 100) const { return {}; }
+    [[nodiscard]] double Height() const noexcept {
+        if (points_.empty())
+            return 0.0;
+        return std::ranges::max(points_, {}, &Point2D::y).y;
+    }
+
+    [[nodiscard]] Point2D Center() const noexcept {
+        if (points_.empty())
+            return {0, 0};
+        auto [sx, sy] =
+            std::accumulate(points_.begin(), points_.end(), std::pair{0.0, 0.0},
+                            [](auto acc, const Point2D &p) { return std::pair{acc.first + p.x, acc.second + p.y}; });
+        const double n = double(points_.size());
+        return {sx / n, sy / n};
+    }
+
+    [[nodiscard]] BoundingBox BoundBox() const noexcept { return bounding_box_; }
+
+    [[nodiscard]] std::vector<Point2D> Vertices(size_t = 30) const { return points_; }
+
+    [[nodiscard]] Lines2DDyn Lines(size_t = 100) const {
+        Lines2DDyn lines;
+        if (points_.empty())
+            return lines;
+
+        lines.Reserve(points_.size() + 1);
+        for (const auto &p : points_)
+            lines.PushBack(p);
+        lines.PushBack(points_.front());
+        return lines;
+    }
 
 private:
+    void RecomputeBoundingBox() noexcept {
+        if (points_.empty()) {
+            bounding_box_ = {0, 0, 0, 0};
+            return;
+        }
+        double minx = points_.front().x, maxx = minx;
+        double miny = points_.front().y, maxy = miny;
+        for (const auto &p : points_) {
+            minx = std::min(minx, p.x);
+            maxx = std::max(maxx, p.x);
+            miny = std::min(miny, p.y);
+            maxy = std::max(maxy, p.y);
+        }
+        bounding_box_ = {minx, miny, maxx, maxy};
+    }
+
     std::vector<Point2D> points_;
     BoundingBox bounding_box_;
 };
@@ -180,13 +324,8 @@ enum class GeometryError { Unsupported, NoIntersection, InvalidInput, DegenrateC
 template <typename T>
 using GeometryResult = std::expected<T, GeometryError>;
 
-/*
- * В коде везде используется ReplaceMe. Ваша задача - удалить ReplaceMe и везде вместо него
- использовать наиболее подходящий тип для решения задачи
- */
-struct ReplaceMe {
-    ReplaceMe(std::vector<Shape>) {}
-};
+using PointsView = std::span<const Point2D>;
+using ShapesView = std::span<const Shape>;
 
 }  // namespace geometry
 
@@ -203,19 +342,51 @@ template <>
 struct std::formatter<std::vector<geometry::Point2D>> {
     bool use_new_line = false;
 
-    constexpr auto parse(std::format_parse_context &ctx) const {
+    constexpr auto parse(std::format_parse_context &ctx) {
         auto it = ctx.begin();
+        const auto end = ctx.end();
 
-        /* ваш код здесь */
+        if (it != end && *it == ':') {
+            ++it;
+            constexpr std::string_view tag = "new_line";
+            if (std::distance(it, end) >= static_cast<long>(tag.size()) && std::equal(tag.begin(), tag.end(), it)) {
+                use_new_line = true;
+                std::advance(it, tag.size());
+            }
+        }
 
+        if (it != end && *it != '}')
+            throw std::format_error("invalid format for vector<Point2D>");
         return it;
     }
 
     template <typename FormatContext>
     auto format(const std::vector<geometry::Point2D> &v, FormatContext &ctx) const {
+        auto out = ctx.out();
 
-        /* ваш код здесь */
-        return ctx.out();
+        if (use_new_line) {
+            for (const auto &p : v) {
+                out = std::format_to(out, "\n\t{}", p);
+            }
+        } else {
+            for (size_t i = 0; i < v.size(); ++i) {
+                out = std::format_to(out, "{}", v[i]);
+                if (i + 1 < v.size())
+                    out = std::format_to(out, " ");
+            }
+        }
+
+        return out;
+    }
+};
+
+template <>
+struct std::formatter<geometry::Shape> {
+    constexpr auto parse(std::format_parse_context &ctx) const { return ctx.begin(); }
+
+    template <typename FormatContext>
+    auto format(const geometry::Shape &shape, FormatContext &ctx) const {
+        return std::visit([&](const auto &s) { return std::format_to(ctx.out(), "{}", s); }, shape);
     }
 };
 
